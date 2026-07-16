@@ -41,8 +41,8 @@
 
       <form id="register-form" class="hidden" autocomplete="off">
         <label class="field">
-          <span>имя</span>
-          <input type="text" id="reg-name" required maxlength="30" placeholder="как тебя видят друзья">
+          <span>имя (он же логин для друзей)</span>
+          <input type="text" id="reg-name" required maxlength="30" placeholder="например, anna">
         </label>
         <label class="field">
           <span>email</span>
@@ -71,7 +71,10 @@
         <span class="brand-word">трек</span>
       </div>
       <div class="legend" id="legend"></div>
-      <button class="btn btn-ghost" id="logout-btn">выйти</button>
+      <div class="topbar-actions">
+        <button class="btn btn-ghost" id="friends-btn">друзья</button>
+        <button class="btn btn-ghost" id="logout-btn">выйти</button>
+      </div>
     </header>
 
     <div class="month-nav">
@@ -89,6 +92,35 @@
 
     <p class="hint">нажми на день, чтобы отметить тренировку. будущие дни закрыты.</p>
   </section>
+
+  <!-- МОДАЛКА ДРУЗЕЙ -->
+  <div id="friends-modal" class="modal-overlay hidden">
+    <div class="modal crt-panel">
+      <button class="modal-close" id="friends-modal-close" aria-label="закрыть">&times;</button>
+      <p class="eyebrow">доступ к тренировкам</p>
+      <h2>друзья</h2>
+
+      <form id="add-friend-form">
+        <label class="field">
+          <span>логин друга</span>
+          <input type="text" id="friend-username" required maxlength="30" placeholder="например, petya">
+        </label>
+        <button type="submit" class="btn btn-primary" id="add-friend-btn">поделиться тренировками</button>
+        <p class="error hidden" id="friend-error"></p>
+        <p class="notice hidden" id="friend-notice"></p>
+      </form>
+
+      <div class="friends-section">
+        <span class="field-label">ты делишься с</span>
+        <div class="friend-list" id="sharing-out-list"></div>
+      </div>
+
+      <div class="friends-section">
+        <span class="field-label">с тобой поделились</span>
+        <div class="friend-list" id="sharing-in-list"></div>
+      </div>
+    </div>
+  </div>
 
   <!-- МОДАЛКА ДНЯ -->
   <div id="day-modal" class="modal-overlay hidden">

@@ -448,3 +448,54 @@ button { font-family: var(--font-body); cursor: pointer; }
 
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--border); }
+
+/* ---------- Friends / sharing ---------- */
+.topbar-actions { display: flex; gap: 8px; }
+
+.friends-section { margin-top: 22px; }
+.friend-list { display: flex; flex-direction: column; gap: 8px; }
+.empty-note { color: var(--text-muted); font-size: 0.9rem; margin: 0; }
+
+.friend-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface-raised);
+  border: 2px solid var(--border);
+  padding: 8px 10px;
+  font-size: 0.95rem;
+  color: var(--text);
+}
+.friend-chip .legend-dot { width: 10px; height: 10px; }
+.friend-chip-name { flex: 1; }
+
+.chip-remove {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 1.1rem;
+  line-height: 1;
+  padding: 0 4px;
+}
+.chip-remove:hover { color: var(--danger); }
+
+.btn-mini {
+  border: 2px solid var(--cyan);
+  background: transparent;
+  color: var(--cyan);
+  font-family: var(--font-display);
+  font-size: 0.55rem;
+  text-transform: uppercase;
+  padding: 6px 8px;
+  clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 5px, 100% calc(100% - 5px), calc(100% - 5px) 100%, 5px 100%, 0 calc(100% - 5px), 0 5px);
+}
+.btn-mini:hover { box-shadow: 0 0 8px #2de2e666; }
+
+.mutual-badge {
+  font-family: var(--font-display);
+  font-size: 0.5rem;
+  color: var(--yellow);
+  text-shadow: 0 0 6px #f9f87155;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}

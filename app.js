@@ -15,8 +15,11 @@ const COLOR_PALETTE = ['#2de2e6', '#ff2ec4', '#f9f871', '#39ff88', '#ff8c42', '#
 
 // ---------- State ----------
 let currentUser = null;      // { id, display_name, color }
-let allUsers = [];           // all profiles, for legend + colors
+let allUsers = [];           // people whose workouts are visible to me (me + who shared with me)
 let usersById = {};
+let sharedWithMe = [];       // profiles of people who shared their workouts with me
+let sharedByMe = [];         // profiles of people I've shared my workouts with
+let outgoingIdSet = new Set(); // ids I've shared with (for "mutual" detection)
 let viewDate = new Date();   // month currently displayed
 viewDate.setDate(1);
 let monthWorkouts = {};      // dateKey -> [{user_id, type, duration, mood, comment}]
@@ -24,6 +27,10 @@ let selectedDateKey = null;
 let selectedType = null;
 let selectedMood = null;
 let selectedColor = COLOR_PALETTE[0];
+
+function slugify(name) {
+  return name.trim().toLowerCase();
+}
 
 // ---------- Helpers ----------
 function dateKey(d) {
@@ -41,6 +48,7 @@ function authErrorText(error) {
   if (msg.includes('Invalid login credentials')) return 'неверный email или пароль';
   if (msg.includes('already registered') || msg.includes('already exists')) return 'этот email уже зарегистрирован';
   if (msg.includes('Password should be')) return 'пароль слишком простой (минимум 6 символов)';
+  if (msg.includes('profiles_username_key') || msg.includes('duplicate key')) return 'это имя уже занято, выбери другое';
   return msg || 'что-то пошло не так';
 }
 
@@ -76,10 +84,11 @@ async function register(name, email, password, color) {
     return { needsConfirmation: true };
   }
 
+  const username = slugify(name);
   const { error: profileError } = await supabase
     .from('profiles')
-    .insert({ id: data.user.id, display_name: name, color });
-  if (profileError) throw new Error('аккаунт создан, но профиль не сохранился — напиши мне');
+    .insert({ id: data.user.id, username, display_name: name, color });
+  if (profileError) throw new Error(authErrorText(profileError));
 
   currentUser = { id: data.user.id, display_name: name, color };
   return { needsConfirmation: false };
@@ -91,15 +100,114 @@ async function logout() {
   showScreen('login');
 }
 
-// ---------- Data loading ----------
-async function loadAllUsers() {
-  const { data, error } = await supabase.from('profiles').select('id, display_name, color');
-  if (error) { console.error(error); return; }
-  allUsers = data || [];
+// ---------- Sharing / friends ----------
+async function loadShares() {
+  const [{ data: incoming, error: inErr }, { data: outgoing, error: outErr }] = await Promise.all([
+    supabase.from('shares').select('sharer_id').eq('viewer_id', currentUser.id),
+    supabase.from('shares').select('viewer_id').eq('sharer_id', currentUser.id),
+  ]);
+  if (inErr || outErr) { console.error(inErr || outErr); return; }
+
+  const incomingIds = (incoming || []).map(r => r.sharer_id);
+  const outgoingIds = (outgoing || []).map(r => r.viewer_id);
+  outgoingIdSet = new Set(outgoingIds);
+
+  const allIds = Array.from(new Set([...incomingIds, ...outgoingIds]));
+  let profilesById = {};
+  if (allIds.length) {
+    const { data: profs, error: profErr } = await supabase
+      .from('profiles')
+      .select('id, username, display_name, color')
+      .in('id', allIds);
+    if (profErr) { console.error(profErr); return; }
+    profilesById = Object.fromEntries((profs || []).map(p => [p.id, p]));
+  }
+
+  sharedWithMe = incomingIds.map(id => profilesById[id]).filter(Boolean);
+  sharedByMe = outgoingIds.map(id => profilesById[id]).filter(Boolean);
+
+  buildVisibleUsers();
+  renderFriendsPanel();
+}
+
+function buildVisibleUsers() {
+  allUsers = [
+    { id: currentUser.id, display_name: currentUser.display_name, color: currentUser.color },
+    ...sharedWithMe,
+  ];
   usersById = Object.fromEntries(allUsers.map(u => [u.id, u]));
   renderLegend();
 }
 
+function renderFriendsPanel() {
+  const outEl = $('#sharing-out-list');
+  outEl.innerHTML = sharedByMe.length ? '' : '<p class="empty-note">пока никому не расшарено</p>';
+  sharedByMe.forEach(u => {
+    const chip = document.createElement('div');
+    chip.className = 'friend-chip';
+    chip.innerHTML = `<span class="legend-dot" style="background:${u.color}"></span>
+      <span class="friend-chip-name">${u.display_name}</span>
+      <button type="button" class="chip-remove" data-id="${u.id}" aria-label="убрать доступ">&times;</button>`;
+    outEl.appendChild(chip);
+  });
+  outEl.querySelectorAll('.chip-remove').forEach(btn =>
+    btn.addEventListener('click', () => revokeShare(btn.dataset.id))
+  );
+
+  const inEl = $('#sharing-in-list');
+  inEl.innerHTML = sharedWithMe.length ? '' : '<p class="empty-note">пока никто не поделился</p>';
+  sharedWithMe.forEach(u => {
+    const mutual = outgoingIdSet.has(u.id);
+    const chip = document.createElement('div');
+    chip.className = 'friend-chip';
+    chip.innerHTML = `<span class="legend-dot" style="background:${u.color}"></span>
+      <span class="friend-chip-name">${u.display_name}</span>
+      ${mutual ? '<span class="mutual-badge">взаимно</span>' : `<button type="button" class="btn-mini chip-share-back" data-id="${u.id}">в ответ</button>`}`;
+    inEl.appendChild(chip);
+  });
+  inEl.querySelectorAll('.chip-share-back').forEach(btn =>
+    btn.addEventListener('click', () => createShare(btn.dataset.id))
+  );
+}
+
+async function shareByUsername(rawUsername) {
+  const uname = slugify(rawUsername);
+  if (!uname) throw new Error('введи логин друга');
+  const { data: friend, error } = await supabase
+    .from('profiles')
+    .select('id, username, display_name, color')
+    .eq('username', uname)
+    .maybeSingle();
+  if (error) throw new Error('не получилось найти пользователя');
+  if (!friend) throw new Error('пользователь с таким логином не найден');
+  if (friend.id === currentUser.id) throw new Error('нельзя поделиться с самим собой');
+  await createShare(friend.id);
+}
+
+async function createShare(friendId) {
+  const { error } = await supabase.from('shares').insert({ sharer_id: currentUser.id, viewer_id: friendId });
+  if (error) {
+    if (error.code === '23505') throw new Error('ты уже делишься с этим человеком');
+    throw new Error('не получилось поделиться, попробуй ещё раз');
+  }
+  await loadShares();
+}
+
+async function revokeShare(friendId) {
+  const { error } = await supabase.from('shares')
+    .delete()
+    .eq('sharer_id', currentUser.id)
+    .eq('viewer_id', friendId);
+  if (error) { console.error(error); return; }
+  await loadShares();
+}
+
+async function refreshVisibleUsersAndCalendar() {
+  await loadMonthWorkouts();
+  renderCalendar();
+}
+
+// ---------- Data loading ----------
 function renderLegend() {
   const el = $('#legend');
   el.innerHTML = '';
@@ -280,8 +388,13 @@ function subscribeRealtime() {
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, async () => {
       if (!currentUser) return;
-      await loadAllUsers();
+      buildVisibleUsers();
       renderCalendar();
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'shares' }, async () => {
+      if (!currentUser) return;
+      await loadShares();
+      await refreshVisibleUsersAndCalendar();
     })
     .subscribe();
 }
@@ -363,6 +476,35 @@ function wireEvents() {
 
   $('#logout-btn').addEventListener('click', logout);
 
+  $('#friends-btn').addEventListener('click', async () => {
+    $('#friends-modal').classList.remove('hidden');
+    await loadShares();
+  });
+  $('#friends-modal-close').addEventListener('click', () => $('#friends-modal').classList.add('hidden'));
+  $('#friends-modal').addEventListener('click', (e) => { if (e.target.id === 'friends-modal') $('#friends-modal').classList.add('hidden'); });
+
+  $('#add-friend-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorEl = $('#friend-error');
+    const noticeEl = $('#friend-notice');
+    errorEl.classList.add('hidden');
+    noticeEl.classList.add('hidden');
+    const btn = $('#add-friend-btn');
+    btn.disabled = true;
+    try {
+      await shareByUsername($('#friend-username').value);
+      $('#friend-username').value = '';
+      noticeEl.textContent = 'готово — теперь этот человек видит твои тренировки';
+      noticeEl.classList.remove('hidden');
+      await refreshVisibleUsersAndCalendar();
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   $('#prev-month').addEventListener('click', async () => {
     viewDate.setMonth(viewDate.getMonth() - 1);
     await loadMonthWorkouts();
@@ -403,7 +545,7 @@ function wireEvents() {
 // ---------- Boot ----------
 async function boot() {
   showScreen('main');
-  await loadAllUsers();
+  await loadShares();
   await loadMonthWorkouts();
   renderCalendar();
 }

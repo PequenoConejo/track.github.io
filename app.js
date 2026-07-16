@@ -1,5 +1,5 @@
 // ---------- Supabase ----------
-const supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+const sb = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
 
 // ---------- Constants ----------
 const TYPE_LABELS = {
@@ -60,7 +60,7 @@ function showScreen(name) {
 
 // ---------- Auth ----------
 async function loadCurrentProfile(userId) {
-  const { data, error } = await supabase
+  const { data, error } = await sb
     .from('profiles')
     .select('id, display_name, color')
     .eq('id', userId)
@@ -70,13 +70,13 @@ async function loadCurrentProfile(userId) {
 }
 
 async function login(email, password) {
-  const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+  const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
   if (error) throw new Error(authErrorText(error));
   await loadCurrentProfile(data.user.id);
 }
 
 async function register(name, email, password, color) {
-  const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
+  const { data, error } = await sb.auth.signUp({ email: email.trim(), password });
   if (error) throw new Error(authErrorText(error));
 
   if (!data.session) {
@@ -85,7 +85,7 @@ async function register(name, email, password, color) {
   }
 
   const username = slugify(name);
-  const { error: profileError } = await supabase
+  const { error: profileError } = await sb
     .from('profiles')
     .insert({ id: data.user.id, username, display_name: name, color });
   if (profileError) throw new Error(authErrorText(profileError));
@@ -95,7 +95,7 @@ async function register(name, email, password, color) {
 }
 
 async function logout() {
-  await supabase.auth.signOut();
+  await sb.auth.signOut();
   currentUser = null;
   showScreen('login');
 }
@@ -103,8 +103,8 @@ async function logout() {
 // ---------- Sharing / friends ----------
 async function loadShares() {
   const [{ data: incoming, error: inErr }, { data: outgoing, error: outErr }] = await Promise.all([
-    supabase.from('shares').select('sharer_id').eq('viewer_id', currentUser.id),
-    supabase.from('shares').select('viewer_id').eq('sharer_id', currentUser.id),
+    sb.from('shares').select('sharer_id').eq('viewer_id', currentUser.id),
+    sb.from('shares').select('viewer_id').eq('sharer_id', currentUser.id),
   ]);
   if (inErr || outErr) { console.error(inErr || outErr); return; }
 
@@ -115,7 +115,7 @@ async function loadShares() {
   const allIds = Array.from(new Set([...incomingIds, ...outgoingIds]));
   let profilesById = {};
   if (allIds.length) {
-    const { data: profs, error: profErr } = await supabase
+    const { data: profs, error: profErr } = await sb
       .from('profiles')
       .select('id, username, display_name, color')
       .in('id', allIds);
@@ -173,7 +173,7 @@ function renderFriendsPanel() {
 async function shareByUsername(rawUsername) {
   const uname = slugify(rawUsername);
   if (!uname) throw new Error('введи логин друга');
-  const { data: friend, error } = await supabase
+  const { data: friend, error } = await sb
     .from('profiles')
     .select('id, username, display_name, color')
     .eq('username', uname)
@@ -185,7 +185,7 @@ async function shareByUsername(rawUsername) {
 }
 
 async function createShare(friendId) {
-  const { error } = await supabase.from('shares').insert({ sharer_id: currentUser.id, viewer_id: friendId });
+  const { error } = await sb.from('shares').insert({ sharer_id: currentUser.id, viewer_id: friendId });
   if (error) {
     if (error.code === '23505') throw new Error('ты уже делишься с этим человеком');
     throw new Error('не получилось поделиться, попробуй ещё раз');
@@ -194,7 +194,7 @@ async function createShare(friendId) {
 }
 
 async function revokeShare(friendId) {
-  const { error } = await supabase.from('shares')
+  const { error } = await sb.from('shares')
     .delete()
     .eq('sharer_id', currentUser.id)
     .eq('viewer_id', friendId);
@@ -225,7 +225,7 @@ async function loadMonthWorkouts() {
   const start = dateKey(new Date(y, m, 1));
   const end = dateKey(new Date(y, m + 1, 0));
 
-  const { data, error } = await supabase
+  const { data, error } = await sb
     .from('workouts')
     .select('user_id, date, type, duration, mood, comment')
     .gte('date', start)
@@ -356,7 +356,7 @@ async function saveEntry(e) {
     updated_at: new Date().toISOString(),
   };
 
-  const { error } = await supabase.from('workouts').upsert(payload, { onConflict: 'user_id,date' });
+  const { error } = await sb.from('workouts').upsert(payload, { onConflict: 'user_id,date' });
   if (error) { errorEl.textContent = 'не сохранилось, попробуй ещё раз'; errorEl.classList.remove('hidden'); return; }
 
   await loadMonthWorkouts();
@@ -366,7 +366,7 @@ async function saveEntry(e) {
 
 async function deleteEntry() {
   if (!selectedDateKey) return;
-  const { error } = await supabase.from('workouts')
+  const { error } = await sb.from('workouts')
     .delete()
     .eq('user_id', currentUser.id)
     .eq('date', selectedDateKey);
@@ -378,7 +378,7 @@ async function deleteEntry() {
 
 // ---------- Realtime ----------
 function subscribeRealtime() {
-  supabase
+  sb
     .channel('workouts-live')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'workouts' }, async () => {
       if (!currentUser) return;
@@ -555,7 +555,7 @@ async function boot() {
   renderColorGrid();
   subscribeRealtime();
 
-  const { data: { session } } = await supabase.auth.getSession();
+  const { data: { session } } = await sb.auth.getSession();
   if (session) {
     try {
       await loadCurrentProfile(session.user.id);

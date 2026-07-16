@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>трек — тренировки для своих</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="app">
+
+  <!-- ЭКРАН ВХОДА -->
+  <section id="login-screen" class="screen">
+    <div class="login-card crt-panel">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-word">трек</span>
+      </div>
+      <p class="tagline">insert coin — начни тренировку</p>
+
+      <div class="auth-tabs" id="auth-tabs">
+        <button type="button" class="auth-tab selected" data-tab="login">вход</button>
+        <button type="button" class="auth-tab" data-tab="register">регистрация</button>
+      </div>
+
+      <form id="login-form" autocomplete="off">
+        <label class="field">
+          <span>email</span>
+          <input type="email" id="email" required autocomplete="username">
+        </label>
+        <label class="field">
+          <span>пароль</span>
+          <input type="password" id="password" required autocomplete="current-password">
+        </label>
+        <button type="submit" class="btn btn-primary" id="login-btn">войти</button>
+        <p class="error hidden" id="login-error"></p>
+      </form>
+
+      <form id="register-form" class="hidden" autocomplete="off">
+        <label class="field">
+          <span>имя</span>
+          <input type="text" id="reg-name" required maxlength="30" placeholder="как тебя видят друзья">
+        </label>
+        <label class="field">
+          <span>email</span>
+          <input type="email" id="reg-email" required autocomplete="username">
+        </label>
+        <label class="field">
+          <span>пароль</span>
+          <input type="password" id="reg-password" required minlength="6" autocomplete="new-password" placeholder="минимум 6 символов">
+        </label>
+        <div class="field">
+          <span>цвет</span>
+          <div class="color-grid" id="color-grid"></div>
+        </div>
+        <button type="submit" class="btn btn-primary" id="register-btn">создать аккаунт</button>
+        <p class="error hidden" id="register-error"></p>
+        <p class="notice hidden" id="register-notice"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- ОСНОВНОЙ ЭКРАН -->
+  <section id="main-screen" class="screen hidden">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-word">трек</span>
+      </div>
+      <div class="legend" id="legend"></div>
+      <button class="btn btn-ghost" id="logout-btn">выйти</button>
+    </header>
+
+    <div class="month-nav">
+      <button class="nav-btn" id="prev-month" aria-label="предыдущий месяц">&#8249;</button>
+      <h1 id="month-label">—</h1>
+      <button class="nav-btn" id="next-month" aria-label="следующий месяц">&#8250;</button>
+    </div>
+
+    <p class="eyebrow eyebrow-center">quest log</p>
+    <div class="weekday-row">
+      <span>пн</span><span>вт</span><span>ср</span><span>чт</span><span>пт</span><span>сб</span><span>вс</span>
+    </div>
+
+    <div class="calendar" id="calendar" aria-live="polite"></div>
+
+    <p class="hint">нажми на день, чтобы отметить тренировку. будущие дни закрыты.</p>
+  </section>
+
+  <!-- МОДАЛКА ДНЯ -->
+  <div id="day-modal" class="modal-overlay hidden">
+    <div class="modal crt-panel">
+      <button class="modal-close" id="modal-close" aria-label="закрыть">&times;</button>
+      <p class="eyebrow">запись дня</p>
+      <h2 id="modal-date">—</h2>
+
+      <div class="entries-preview" id="entries-preview"></div>
+
+      <form id="workout-form">
+        <div class="field-group">
+          <span class="field-label">чем занимался(ась)</span>
+          <div class="type-grid" id="type-grid">
+            <button type="button" class="type-btn" data-type="cardio">
+              <span class="type-icon">&#9679;</span>кардио
+            </button>
+            <button type="button" class="type-btn" data-type="strength">
+              <span class="type-icon">&#9632;</span>силовая
+            </button>
+            <button type="button" class="type-btn" data-type="stretch">
+              <span class="type-icon">&#9670;</span>растяжка
+            </button>
+            <button type="button" class="type-btn" data-type="yoga">
+              <span class="type-icon">&#9651;</span>йога
+            </button>
+            <button type="button" class="type-btn" data-type="other">
+              <span class="type-icon">&#9733;</span>другое
+            </button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">длительность, мин</span>
+          <div class="duration-picker">
+            <button type="button" class="stepper" id="dur-minus">&#8722;</button>
+            <input type="number" id="duration" min="5" max="480" step="5" value="30">
+            <button type="button" class="stepper" id="dur-plus">&#43;</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">настроение</span>
+          <div class="mood-picker" id="mood-picker">
+            <button type="button" class="mood-btn" data-mood="1">&#128546;</button>
+            <button type="button" class="mood-btn" data-mood="2">&#128577;</button>
+            <button type="button" class="mood-btn" data-mood="3">&#128528;</button>
+            <button type="button" class="mood-btn" data-mood="4">&#128578;</button>
+            <button type="button" class="mood-btn" data-mood="5">&#128512;</button>
+          </div>
+        </div>
+
+        <label class="field">
+          <span>комментарий (необязательно)</span>
+          <textarea id="comment" rows="2" maxlength="280" placeholder="как всё прошло..."></textarea>
+        </label>
+
+        <p class="error hidden" id="modal-error"></p>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-danger hidden" id="delete-entry">удалить</button>
+          <button type="submit" class="btn btn-primary" id="save-entry">сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

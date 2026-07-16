@@ -1,0 +1,3 @@
+window.SUPABASE_URL = "https://mpnqxujzmtjuuyrwcwjv.supabase.co";
+window.SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1wbnF4dWp6bXRqdXV5cndjd2p2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQyMTg0NDIsImV4cCI6MjA5OTc5NDQ0Mn0.16SqzmDAKBogGEqx19Vk4mzb8aSX0RFdb9e3cbRa_Ek";
+

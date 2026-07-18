@@ -11,10 +11,13 @@ const TYPE_LABELS = {
 };
 const MOOD_EMOJI = { 1: '😢', 2: '🙁', 3: '😐', 4: '🙂', 5: '😄' };
 const MONTHS = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
-const COLOR_PALETTE = ['#2de2e6', '#ff2ec4', '#f9f871', '#39ff88', '#ff8c42', '#7c83ff', '#ff5d5d', '#5de0ff'];
+const COLOR_PALETTE = [
+  '#2de2e6', '#ff2ec4', '#f9f871', '#39ff88', '#ff8c42', '#7c83ff', '#ff5d5d', '#5de0ff',
+  '#c774ff', '#ffd23f', '#00ffa3', '#ff6ec7', '#4dabf7', '#ff9f43', '#a0ff4d', '#ff4d94',
+];
 
 // ---------- State ----------
-let currentUser = null;      // { id, display_name, color }
+let currentUser = null;      // { id, username, display_name, color }
 let allUsers = [];           // people whose workouts are visible to me (me + who shared with me)
 let usersById = {};
 let sharedWithMe = [];       // profiles of people who shared their workouts with me
@@ -22,10 +25,11 @@ let sharedByMe = [];         // profiles of people I've shared my workouts with
 let outgoingIdSet = new Set(); // ids I've shared with (for "mutual" detection)
 let viewDate = new Date();   // month currently displayed
 viewDate.setDate(1);
-let monthWorkouts = {};      // dateKey -> [{user_id, type, duration, mood, comment}]
+let monthWorkouts = {};      // dateKey -> [{user_id, type, duration, mood, difficulty, comment}]
 let selectedDateKey = null;
 let selectedType = null;
 let selectedMood = null;
+let selectedDifficulty = null;
 let selectedColor = COLOR_PALETTE[0];
 
 function slugify(name) {
@@ -62,11 +66,11 @@ function showScreen(name) {
 async function loadCurrentProfile(userId) {
   const { data, error } = await sb
     .from('profiles')
-    .select('id, display_name, color')
+    .select('id, username, display_name, color')
     .eq('id', userId)
     .maybeSingle();
   if (error || !data) throw new Error('профиль не найден — попробуй зайти ещё раз');
-  currentUser = { id: data.id, display_name: data.display_name, color: data.color };
+  currentUser = { id: data.id, username: data.username, display_name: data.display_name, color: data.color };
 }
 
 async function login(email, password) {
@@ -90,7 +94,7 @@ async function register(name, email, password, color) {
     .insert({ id: data.user.id, username, display_name: name, color });
   if (profileError) throw new Error(authErrorText(profileError));
 
-  currentUser = { id: data.user.id, display_name: name, color };
+  currentUser = { id: data.user.id, username, display_name: name, color };
   return { needsConfirmation: false };
 }
 
@@ -207,6 +211,15 @@ async function refreshVisibleUsersAndCalendar() {
   renderCalendar();
 }
 
+async function updateColor(newColor) {
+  const { error } = await sb.from('profiles').update({ color: newColor }).eq('id', currentUser.id);
+  if (error) throw new Error('не получилось сохранить цвет, попробуй ещё раз');
+  currentUser.color = newColor;
+  updateTopbarProfileButton();
+  buildVisibleUsers();
+  renderCalendar();
+}
+
 // ---------- Data loading ----------
 function renderLegend() {
   const el = $('#legend');
@@ -227,7 +240,7 @@ async function loadMonthWorkouts() {
 
   const { data, error } = await sb
     .from('workouts')
-    .select('user_id, date, type, duration, mood, comment')
+    .select('user_id, date, type, duration, mood, difficulty, comment')
     .gte('date', start)
     .lte('date', end);
 
@@ -311,19 +324,23 @@ function openDayModal(key) {
     const u = usersById[w.user_id];
     const row = document.createElement('div');
     row.className = 'entry-row' + (w.user_id === currentUser.id ? ' mine' : '');
+    const moodPart = w.mood ? ` ${MOOD_EMOJI[w.mood] || ''}` : '';
+    const difficultyPart = w.difficulty ? ` · сложность ${w.difficulty}/5` : '';
     row.innerHTML = `<span class="dot" style="background:${u?.color || '#888'}"></span>
-      ${u?.display_name || '?'} — ${TYPE_LABELS[w.type] || w.type}, ${w.duration} мин ${MOOD_EMOJI[w.mood] || ''}`;
+      ${u?.display_name || '?'} — ${TYPE_LABELS[w.type] || w.type}, ${w.duration} мин${moodPart}${difficultyPart}`;
     preview.appendChild(row);
   });
 
   selectedType = mine ? mine.type : null;
-  selectedMood = mine ? mine.mood : null;
+  selectedMood = mine ? (mine.mood || null) : null;
+  selectedDifficulty = mine ? (mine.difficulty || null) : null;
   $('#duration').value = mine ? mine.duration : 30;
   $('#comment').value = mine ? (mine.comment || '') : '';
   $('#modal-error').classList.add('hidden');
 
   $all('.type-btn').forEach(b => b.classList.toggle('selected', b.dataset.type === selectedType));
   $all('.mood-btn').forEach(b => b.classList.toggle('selected', Number(b.dataset.mood) === selectedMood));
+  $all('.difficulty-btn').forEach(b => b.classList.toggle('selected', Number(b.dataset.difficulty) === selectedDifficulty));
 
   $('#delete-entry').classList.toggle('hidden', !mine);
   $('#save-entry').textContent = mine ? 'обновить' : 'сохранить';
@@ -342,7 +359,6 @@ async function saveEntry(e) {
   errorEl.classList.add('hidden');
 
   if (!selectedType) { errorEl.textContent = 'выбери тип тренировки'; errorEl.classList.remove('hidden'); return; }
-  if (!selectedMood) { errorEl.textContent = 'отметь настроение'; errorEl.classList.remove('hidden'); return; }
   const duration = Number($('#duration').value);
   if (!duration || duration < 5) { errorEl.textContent = 'укажи длительность'; errorEl.classList.remove('hidden'); return; }
 
@@ -351,7 +367,8 @@ async function saveEntry(e) {
     date: selectedDateKey,
     type: selectedType,
     duration,
-    mood: selectedMood,
+    mood: selectedMood || null,
+    difficulty: selectedDifficulty || null,
     comment: $('#comment').value.trim() || null,
     updated_at: new Date().toISOString(),
   };
@@ -400,21 +417,49 @@ function subscribeRealtime() {
 }
 
 // ---------- Auth tabs & color picker ----------
-function renderColorGrid() {
-  const el = $('#color-grid');
+function renderColorSwatches(containerId, selected, onSelect) {
+  const el = document.getElementById(containerId);
   el.innerHTML = '';
-  COLOR_PALETTE.forEach((color, i) => {
+  COLOR_PALETTE.forEach(color => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'color-swatch' + (i === 0 ? ' selected' : '');
+    btn.className = 'color-swatch' + (color === selected ? ' selected' : '');
     btn.style.background = color;
     btn.style.color = color;
     btn.dataset.color = color;
-    btn.addEventListener('click', () => {
-      selectedColor = color;
-      $all('.color-swatch').forEach(s => s.classList.toggle('selected', s === btn));
-    });
+    btn.addEventListener('click', () => onSelect(color));
     el.appendChild(btn);
+  });
+}
+
+function renderRegisterColorGrid() {
+  renderColorSwatches('color-grid', selectedColor, (color) => {
+    selectedColor = color;
+    renderRegisterColorGrid();
+  });
+}
+
+async function openProfileModal() {
+  $('#profile-name').textContent = `${currentUser.display_name} · @${currentUser.username}`;
+  renderProfileColorGrid();
+  $('#profile-color-notice').classList.add('hidden');
+  $('#profile-modal').classList.remove('hidden');
+  await loadShares();
+}
+
+function renderProfileColorGrid() {
+  renderColorSwatches('profile-color-grid', currentUser.color, async (color) => {
+    if (color === currentUser.color) return;
+    try {
+      await updateColor(color);
+      renderProfileColorGrid();
+      const notice = $('#profile-color-notice');
+      notice.classList.remove('hidden');
+      clearTimeout(renderProfileColorGrid._t);
+      renderProfileColorGrid._t = setTimeout(() => notice.classList.add('hidden'), 1800);
+    } catch (err) {
+      console.error(err);
+    }
   });
 }
 
@@ -476,12 +521,9 @@ function wireEvents() {
 
   $('#logout-btn').addEventListener('click', logout);
 
-  $('#friends-btn').addEventListener('click', async () => {
-    $('#friends-modal').classList.remove('hidden');
-    await loadShares();
-  });
-  $('#friends-modal-close').addEventListener('click', () => $('#friends-modal').classList.add('hidden'));
-  $('#friends-modal').addEventListener('click', (e) => { if (e.target.id === 'friends-modal') $('#friends-modal').classList.add('hidden'); });
+  $('#profile-btn').addEventListener('click', openProfileModal);
+  $('#profile-modal-close').addEventListener('click', () => $('#profile-modal').classList.add('hidden'));
+  $('#profile-modal').addEventListener('click', (e) => { if (e.target.id === 'profile-modal') $('#profile-modal').classList.add('hidden'); });
 
   $('#add-friend-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -525,8 +567,13 @@ function wireEvents() {
   }));
 
   $all('.mood-btn').forEach(btn => btn.addEventListener('click', () => {
-    selectedMood = Number(btn.dataset.mood);
-    $all('.mood-btn').forEach(b => b.classList.toggle('selected', b === btn));
+    selectedMood = selectedMood === Number(btn.dataset.mood) ? null : Number(btn.dataset.mood);
+    $all('.mood-btn').forEach(b => b.classList.toggle('selected', b.dataset.mood == selectedMood));
+  }));
+
+  $all('.difficulty-btn').forEach(btn => btn.addEventListener('click', () => {
+    selectedDifficulty = selectedDifficulty === Number(btn.dataset.difficulty) ? null : Number(btn.dataset.difficulty);
+    $all('.difficulty-btn').forEach(b => b.classList.toggle('selected', b.dataset.difficulty == selectedDifficulty));
   }));
 
   $('#dur-minus').addEventListener('click', () => {
@@ -543,8 +590,14 @@ function wireEvents() {
 }
 
 // ---------- Boot ----------
+function updateTopbarProfileButton() {
+  $('#profile-btn-name').textContent = currentUser.display_name;
+  $('#profile-btn-dot').style.background = currentUser.color;
+}
+
 async function boot() {
   showScreen('main');
+  updateTopbarProfileButton();
   await loadShares();
   await loadMonthWorkouts();
   renderCalendar();
@@ -552,7 +605,7 @@ async function boot() {
 
 (async function init() {
   wireEvents();
-  renderColorGrid();
+  renderRegisterColorGrid();
   subscribeRealtime();
 
   const { data: { session } } = await sb.auth.getSession();

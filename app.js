@@ -36,6 +36,26 @@ function slugify(name) {
   return name.trim().toLowerCase();
 }
 
+const USERNAME_RE = /^[a-z0-9_-]{3,20}$/;
+
+function validateUsername(raw) {
+  const uname = slugify(raw);
+  if (!USERNAME_RE.test(uname)) {
+    throw new Error('логин: 3–20 символов, только латинские буквы, цифры, - и _');
+  }
+  return uname;
+}
+
+// Supabase Auth умеет входить только по email, а не по логину — поэтому
+// под капотом на каждый логин генерируется служебный адрес на несуществующем
+// домене (.invalid зарезервирован именно для таких случаев, RFC 2606).
+// Пользователь его никогда не видит и не вводит. ВАЖНО: это работает только
+// если в Supabase выключено "Confirm email" — иначе письмо с подтверждением
+// улетит в никуда и войти будет невозможно.
+function usernameToAuthEmail(username) {
+  return `${username}@noemail.invalid`;
+}
+
 // ---------- Helpers ----------
 function dateKey(d) {
   const y = d.getFullYear();
@@ -49,10 +69,10 @@ function $all(sel) { return Array.from(document.querySelectorAll(sel)); }
 
 function authErrorText(error) {
   const msg = error?.message || '';
-  if (msg.includes('Invalid login credentials')) return 'неверный email или пароль';
-  if (msg.includes('already registered') || msg.includes('already exists')) return 'этот email уже зарегистрирован';
+  if (msg.includes('Invalid login credentials')) return 'неверный логин или пароль';
+  if (msg.includes('already registered') || msg.includes('already exists')) return 'этот логин уже занят, выбери другой';
   if (msg.includes('Password should be')) return 'пароль слишком простой (минимум 6 символов)';
-  if (msg.includes('profiles_username_key') || msg.includes('duplicate key')) return 'это имя уже занято, выбери другое';
+  if (msg.includes('profiles_username_key') || msg.includes('duplicate key')) return 'этот логин уже занят, выбери другой';
   return msg || 'что-то пошло не так';
 }
 
@@ -73,29 +93,33 @@ async function loadCurrentProfile(userId) {
   currentUser = { id: data.id, username: data.username, display_name: data.display_name, color: data.color };
 }
 
-async function login(email, password) {
-  const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
+async function login(usernameRaw, password) {
+  const username = slugify(usernameRaw);
+  const { data, error } = await sb.auth.signInWithPassword({ email: usernameToAuthEmail(username), password });
   if (error) throw new Error(authErrorText(error));
   await loadCurrentProfile(data.user.id);
 }
 
-async function register(name, email, password, color) {
-  const { data, error } = await sb.auth.signUp({ email: email.trim(), password });
+async function register(usernameRaw, displayName, password, color) {
+  const username = validateUsername(usernameRaw);
+  const name = displayName.trim();
+  if (!name) throw new Error('укажи имя');
+
+  const { data, error } = await sb.auth.signUp({ email: usernameToAuthEmail(username), password });
   if (error) throw new Error(authErrorText(error));
 
   if (!data.session) {
-    // подтверждение email включено в настройках Supabase — сессии пока нет
-    return { needsConfirmation: true };
+    // Значит в Supabase всё ещё включено "Confirm email" — с логином вместо
+    // почты это тупик, подтверждать там нечего (адрес не настоящий).
+    throw new Error('в Supabase должно быть выключено "Confirm email" (Authentication → Sign In/Providers → Email), иначе вход по логину не заработает');
   }
 
-  const username = slugify(name);
   const { error: profileError } = await sb
     .from('profiles')
     .insert({ id: data.user.id, username, display_name: name, color });
   if (profileError) throw new Error(authErrorText(profileError));
 
   currentUser = { id: data.user.id, username, display_name: name, color };
-  return { needsConfirmation: false };
 }
 
 async function logout() {
@@ -215,6 +239,17 @@ async function updateColor(newColor) {
   const { error } = await sb.from('profiles').update({ color: newColor }).eq('id', currentUser.id);
   if (error) throw new Error('не получилось сохранить цвет, попробуй ещё раз');
   currentUser.color = newColor;
+  updateTopbarProfileButton();
+  buildVisibleUsers();
+  renderCalendar();
+}
+
+async function updateDisplayName(newName) {
+  const name = newName.trim();
+  if (!name) throw new Error('имя не может быть пустым');
+  const { error } = await sb.from('profiles').update({ display_name: name }).eq('id', currentUser.id);
+  if (error) throw new Error('не получилось сохранить имя, попробуй ещё раз');
+  currentUser.display_name = name;
   updateTopbarProfileButton();
   buildVisibleUsers();
   renderCalendar();
@@ -440,7 +475,9 @@ function renderRegisterColorGrid() {
 }
 
 async function openProfileModal() {
-  $('#profile-name').textContent = `${currentUser.display_name} · @${currentUser.username}`;
+  $('#profile-name').textContent = `@${currentUser.username}`;
+  $('#profile-display-name-input').value = currentUser.display_name;
+  $('#profile-name-notice').classList.add('hidden');
   renderProfileColorGrid();
   $('#profile-color-notice').classList.add('hidden');
   $('#profile-modal').classList.remove('hidden');
@@ -480,7 +517,7 @@ function wireEvents() {
     const btn = $('#login-btn');
     btn.disabled = true;
     try {
-      await login($('#email').value, $('#password').value);
+      await login($('#login-username').value, $('#password').value);
       await boot();
     } catch (err) {
       errorEl.textContent = err.message;
@@ -499,23 +536,28 @@ function wireEvents() {
     const btn = $('#register-btn');
     btn.disabled = true;
     try {
-      const name = $('#reg-name').value.trim();
-      if (!name) throw new Error('укажи имя');
-
-      const result = await register(name, $('#reg-email').value, $('#reg-password').value, selectedColor);
-
-      if (result.needsConfirmation) {
-        noticeEl.textContent = 'мы отправили письмо для подтверждения. перейди по ссылке в письме, потом вернись и войди на вкладке «вход».';
-        noticeEl.classList.remove('hidden');
-        return;
-      }
-
+      await register($('#reg-username').value, $('#reg-name').value, $('#reg-password').value, selectedColor);
       await boot();
     } catch (err) {
       errorEl.textContent = err.message;
       errorEl.classList.remove('hidden');
     } finally {
       btn.disabled = false;
+    }
+  });
+
+  $('#save-display-name-btn').addEventListener('click', async () => {
+    const notice = $('#profile-name-notice');
+    notice.classList.add('hidden');
+    try {
+      await updateDisplayName($('#profile-display-name-input').value);
+      notice.textContent = 'имя обновлено';
+      notice.classList.remove('hidden');
+      clearTimeout(notice._t);
+      notice._t = setTimeout(() => notice.classList.add('hidden'), 1800);
+    } catch (err) {
+      notice.textContent = err.message;
+      notice.classList.remove('hidden');
     }
   });
 

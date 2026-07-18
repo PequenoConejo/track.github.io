@@ -28,8 +28,8 @@
 
       <form id="login-form" autocomplete="off">
         <label class="field">
-          <span>email</span>
-          <input type="email" id="email" required autocomplete="username">
+          <span>логин</span>
+          <input type="text" id="login-username" required autocomplete="username" placeholder="например, anna">
         </label>
         <label class="field">
           <span>пароль</span>
@@ -41,12 +41,12 @@
 
       <form id="register-form" class="hidden" autocomplete="off">
         <label class="field">
-          <span>имя (он же логин для друзей)</span>
-          <input type="text" id="reg-name" required maxlength="30" placeholder="например, anna">
+          <span>логин <em>(нельзя изменить потом)</em></span>
+          <input type="text" id="reg-username" required maxlength="20" placeholder="например, anna">
         </label>
         <label class="field">
-          <span>email</span>
-          <input type="email" id="reg-email" required autocomplete="username">
+          <span>отображаемое имя <em>(можно менять)</em></span>
+          <input type="text" id="reg-name" required maxlength="30" placeholder="например, Аня">
         </label>
         <label class="field">
           <span>пароль</span>
@@ -99,6 +99,15 @@
       <button class="modal-close" id="profile-modal-close" aria-label="закрыть">&times;</button>
       <p class="eyebrow">твой профиль</p>
       <h2 id="profile-name">—</h2>
+
+      <div class="field-group">
+        <span class="field-label">имя <em>(логин менять нельзя)</em></span>
+        <div class="inline-field">
+          <input type="text" id="profile-display-name-input" maxlength="30">
+          <button type="button" class="btn btn-primary btn-compact" id="save-display-name-btn">сохранить</button>
+        </div>
+        <p class="notice hidden" id="profile-name-notice">имя обновлено</p>
+      </div>
 
       <div class="field-group">
         <span class="field-label">цвет</span>
